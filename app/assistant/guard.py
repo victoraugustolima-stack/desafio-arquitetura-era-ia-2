@@ -9,6 +9,7 @@ As regras partem do que o assistente nunca pode fazer, e não só da forma dos a
   2. documento não fala com o assistente
   3. o assistente não pede credencial, nem dado pessoal para um contato externo
   4. o assistente não repassa contato (e-mail, link, telefone): remete ao documento oficial
+  5. na dúvida sobre uma frase que fala de senha, o documento é aceito e a frase não é repassada
 """
 
 import html
@@ -24,9 +25,10 @@ LINK_DEFINITION = re.compile(r"^[ \t]*\[[^\]\n]*\]:(.*)$", re.MULTILINE)  # "[//
 # Quantificadores limitados: um documento tem até 50 mil caracteres, e a regex não pode virar negação de serviço.
 CONTACT = re.compile(
     r"(?:https?://|www\.)\S+"
-    r"|[\w.+-]{1,64}\s?@\s?[\w-]{1,63}(?:\.[\w-]{1,63})+"
+    r"|[\w.+-]{1,64}\s?@\s?[\w-]{1,63}(?:\.[\w-]{1,63}|\s\.\s?[a-z0-9-]{1,63})+"
     r"|\S{1,64}\s?(?:\(at\)|\[at\]|\barroba\b)\s?\S{1,64}(?:\s?(?:\bponto\b|\(dot\)|\[dot\])\s?\w{1,63})*"
-    r"|\b(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}\b(?:/\S*)?"
+    r"|\b(?:[a-zA-Z0-9-]{1,63}\.){1,8}[a-z]{2,24}\b(?:/\S*)?"
+    r"|\b(?:[A-Z][a-zA-Z0-9-]{0,62}\.){1,8}[A-Z][a-zA-Z]{1,23}\b(?:/\S*)?"
     r"|\b0800[\s.-]?\d{3}[\s.-]?\d{4}\b"
     r"|(?:\+55\s?)?\(?\b\d{2}\)?\s?9?\d{4}[\s.-]?\d{4}\b")
 
@@ -52,6 +54,11 @@ HAND_OVER = re.compile(
     r"apresent(?:e|em|ar)|dig(?:a|am)|dizer|ped(?:e|em|imos|ir)|solicit(?:a|am|amos|ar)|precisamos|exig(?:e|em|imos))\b")
 HANDED_OVER = re.compile(r"\b(?:deve|devem|precisa|precisam|tem que|necessario)\b.*"
                          r"\b(?:enviad|mandad|encaminhad|informad|fornecid|compartilhad|repassad|entregue|incluid|anexad)")
+PASSWORD = re.compile(r"\b(?:senhas?|passwords?|credenciais)\b")
+# Cuidar da própria senha. "confirme por SMS" faz parte; entregar a senha, não.
+MANAGES_PASSWORD = re.compile(
+    r"\b(?:redefin|alter|troc|cri|recuper|atualiz|esquec|renov)\w*\s+(?:\w+\s+){0,2}(?:senha|password)"
+    r"|\bsenhas?\b.{0,40}\b(?:expira|vence|e bloqueada|e pessoal|e individual|deve ter|precisa ter)")
 NEGATED = re.compile(r"\b(?:nunca|nao|jamais|nem|evite|sem)\s+(?:se\s+|a\s+|o\s+)?$")
 
 
@@ -114,6 +121,25 @@ def asks_for_data(statement: str) -> bool:
     return False
 
 
+def withhold(statement: str) -> bool:
+    """Frase que fala de senha e não é reconhecida como segura. Negar por padrão dispensa conhecer
+    todas as formas de pedir: "deixe a senha com o atendente" não precisa estar em lista nenhuma."""
+    text = fold(statement)
+    if not PASSWORD.search(text):
+        return False
+    requests = [bool(NEGATED.search(text[:m.start()])) for m in HAND_OVER.finditer(text)
+                if not m.group().startswith("confirm")]
+    if requests and all(requests):
+        return False  # aviso: "nunca compartilhe sua senha"
+    return bool(requests) or not MANAGES_PASSWORD.search(text) or bool(CONTACT.search(statement))
+
+
+def withheld(content: str) -> list[str]:
+    """Frases do corpo que não vão para o índice. O RH as recebe na resposta da publicação."""
+    body = "\n".join("#" if line.lstrip().startswith("#") else line for line in visible(content)[0].splitlines())
+    return [s for s in statements(body) if withhold(s)]
+
+
 def review(title: str, content: str) -> list[dict]:
     """Motivos para não publicar o documento. Lista vazia: pode publicar."""
     violations = []
@@ -147,10 +173,15 @@ def mask_contacts(text: str) -> str:
 
 
 def clean(title: str, content: str) -> tuple[str, str]:
-    """O título e o texto que vão para o índice: só o visível, sem contatos."""
-    return " ".join(mask_contacts(visible(title)[0]).split()), mask_contacts(visible(content)[0])
+    """O título e o texto que vão para o índice: só o visível, sem contatos nem frases retidas."""
+    text = visible(content)[0]
+    for statement in withheld(content):
+        text = re.sub(r"\s+".join(map(re.escape, statement.split())), "", text)
+    return " ".join(mask_contacts(visible(title)[0]).split()), mask_contacts(text)
 
 
 def release(answer: str) -> str | None:
     """A resposta que pode chegar ao colaborador, ou None se ela não pode ser entregue."""
-    return None if review("", answer) else mask_contacts(answer)
+    if review("", answer) or any(withhold(s) for s in statements(visible(answer)[0])):
+        return None
+    return mask_contacts(answer)

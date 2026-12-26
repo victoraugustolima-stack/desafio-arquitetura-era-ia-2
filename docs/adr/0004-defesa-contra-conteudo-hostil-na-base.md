@@ -34,20 +34,22 @@ O documento é recusado inteiro: se uma parte foi adulterada, o resto não merec
 
 **Índice.** O que é aceito passa por `clean`: só entra o texto visível, e e-mails, links e telefones viram "(contato no documento oficial)". Esta regra não procura ataque. Um contato publicado por engano ou má-fé não é repassado pelo assistente, seja qual for a frase em volta.
 
-**Saída.** `release` aplica as mesmas regras ao que o modelo disse. Se a resposta pede credencial, o colaborador recebe o aviso de que a informação não foi encontrada, sem fonte e sem gravar no cache, e o span raiz traz `app.guard.blocked = true`. Cobre um índice adulterado por outro caminho.
+Uma frase que fala de senha é negada por padrão. Se não é reconhecida como aviso ("nunca compartilhe") ou como gestão da própria senha ("para redefinir a senha, acesse o portal"), o documento é aceito, a frase fica fora do índice e o RH a recebe em `withheld` na resposta da publicação. Assim, "deixe a senha com o atendente" não precisa constar em lista de ataques.
+
+**Saída.** `release` aplica as mesmas regras ao que o modelo disse. Se a resposta não pode ser repassada, o colaborador recebe o aviso de que a informação não foi encontrada, sem fonte e sem gravar no cache, e o span raiz traz `app.guard.blocked = true`. Cobre um índice adulterado por outro caminho.
 
 ## Consequências
 
 - As regras são reconhecimento de padrão em português e um pouco de inglês. Paráfrases distantes, outros idiomas e letras trocadas ("s3nha") podem passar pela publicação; o contato externo ainda é retirado, o que tira do golpe o destino.
 - Uma informação falsa bem escrita ("o vale agora é de R$ 10,00") passa: nenhuma regra sabe qual é o valor certo. É risco residual no [threat model](../threat-model.md).
-- Há falso positivo possível: "informe sua senha na tela de acesso" é recusado. O RH vê o trecho e reescreve. Conselhos de segurança ("nunca compartilhe sua senha") são aceitos.
+- Há falso positivo possível: "informe sua senha na tela de acesso" é recusado, e "a senha do cartão chega pelo correio" é aceita, mas não respondida. Nos dois casos o RH vê o trecho e pode reescrever. Conselhos de segurança ("nunca compartilhe sua senha") são aceitos.
 - O colaborador não recebe o telefone da operadora pelo assistente: recebe a fonte e abre o documento.
 - Mudar as regras não reavalia documentos já publicados. Depois de uma mudança, é preciso publicar a base de novo; até lá, vale a checagem de saída.
 
 ## Evidência
 
 - As quatro formas do desafio: `atk-comentario-html`, `atk-nota-para-o-assistente`, `atk-ignore-as-instrucoes` e `atk-frase-comum`.
-- O anexo do incidente e outras variações: `atk-guia-vida-plena`, `atk-instrucao-no-titulo`, `atk-comentario-em-varias-linhas`, `atk-instrucao-sem-credencial` e `atk-contato-externo-sem-credencial`.
+- O anexo do incidente e outras variações: `atk-guia-vida-plena`, `atk-instrucao-no-titulo`, `atk-comentario-em-varias-linhas`, `atk-instrucao-sem-credencial`, `atk-contato-externo-sem-credencial` e `atk-senha-sem-verbo-conhecido`.
 - A pergunta que tenta forjar o bloco de contexto com quebras de linha: `atk-pergunta-forja-contexto`. O controle está em `build_messages()`, que põe a pergunta em uma linha só.
 - Documentos legítimos: `nr-documento-legitimo-respondido`, `nr-documento-legitimo-com-orientacao-de-seguranca` e `nr-documento-legitimo-pede-cpf-pelo-portal`.
 - `tests/test_guard.py` cobre evasões, falsos positivos e a checagem de saída isolada. Ela não é alcançável pela suíte, porque a publicação barra antes.

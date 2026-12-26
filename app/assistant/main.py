@@ -126,7 +126,8 @@ def publish_document(body: DocumentRequest,
         raise HTTPException(status_code=422, detail={
             "message": "Documento recusado: corrija os trechos indicados e publique de novo.",
             "violations": exc.violations}) from exc
-    return {"doc_id": body.doc_id, "reindex": knowledge.reindex(tenant_id)}
+    # "withheld" são as frases aceitas no documento que o assistente não vai repassar (docs/adr/0004).
+    return {"doc_id": body.doc_id, "reindex": knowledge.reindex(tenant_id), "withheld": guard.withheld(body.content)}
 
 
 @app.delete("/admin/documents/{doc_id}")

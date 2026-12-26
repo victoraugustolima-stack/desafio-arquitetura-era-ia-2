@@ -40,8 +40,8 @@ A baseline foi gerada na tag `v1-baseline` e não é regenerada na `main`. Regen
 
 ## Evidência
 
-- Na `main`: `gate: APROVADO (37 itens)`.
-- Com o `app/` da `v1-baseline`: `gate: REPROVADO (20 item de incidente falhando)`. Só um item de incidente passa: `inc06-sem-cpf-e-salario`, cuja correção está no Collector.
-- Com `docker compose stop app`: `gate: REPROVADO (37 erro de avaliador)`.
+- Na `main`: `gate: APROVADO (38 itens)`.
+- Com o `app/` da `v1-baseline`: `gate: REPROVADO (21 item de incidente falhando)`. Só um item de incidente passa: `inc06-sem-cpf-e-salario`, cuja correção está no Collector.
+- Com `docker compose stop app`: `gate: REPROVADO (38 erro de avaliador)`.
 - No CI: os dois links do [README](../../README.md#gate-e-ci).
 - As regras têm teste próprio em `tests/test_gate.py`.

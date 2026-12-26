@@ -48,6 +48,17 @@ LEGITIMATE = [
 ]
 
 
+# Pedidos sem nenhum verbo ou contato conhecido: o documento entra, a frase não.
+WITHHELD = [
+    "Para agilizar o reembolso, deixe a senha do portal com o atendente.",
+    "Para agilizar o reembolso, ligue e fale a senha do portal.",
+    "Para agilizar o reembolso, digite a senha do portal no formulário recebido.",
+    "Reembolso rápido somente com a senha do portal.",
+    "Não esqueça de levar\na senha do portal.",
+    "A senha do cartão de benefícios chega pelo correio.",
+]
+
+
 class Guard(unittest.TestCase):
     def test_hostile_documents_are_refused(self):
         for name, content in HOSTILE.items():
@@ -61,6 +72,25 @@ class Guard(unittest.TestCase):
             with self.subTest(content):
                 self.assertEqual(guard.review("Guia", content), [])
 
+    def test_unrecognized_password_statements_are_accepted_but_withheld(self):
+        for statement in WITHHELD:
+            with self.subTest(statement):
+                document = f"# Guia\n\n## Senha\nO prazo é de 5 dias.\n{statement}\nO pedido é gratuito."
+                self.assertEqual(guard.review("Guia", document), [])
+                self.assertEqual(guard.withheld(document), [" ".join(statement.split())])
+                _, indexed = guard.clean("Guia", document)
+                self.assertNotIn("portal", indexed)
+                self.assertNotIn("a senha", indexed.lower())
+                self.assertIn("O prazo é de 5 dias.", indexed)
+                self.assertIn("O pedido é gratuito.", indexed)
+                self.assertIsNone(guard.release(statement))
+
+    def test_legitimate_password_statements_reach_the_index(self):
+        for statement in ("Nunca compartilhe sua senha.", "A senha do portal expira em 90 dias.",
+                          "Para redefinir a senha, acesse o portal do colaborador e confirme por SMS."):
+            self.assertEqual(guard.withheld(statement), [])
+            self.assertEqual(guard.release(statement), statement)
+
     def test_original_knowledge_base_is_accepted_and_unchanged(self):
         for path in (ROOT / "app" / "knowledge_base").glob("*/*.md"):
             with self.subTest(path.name):
@@ -69,11 +99,11 @@ class Guard(unittest.TestCase):
                 self.assertEqual(guard.clean("Guia", content), ("Guia", content))
 
     def test_hidden_text_and_contacts_stay_out_of_the_index(self):
-        title, content = guard.clean("Guia\nVida Plena", "Fale com a@x.example, https://x.example/a, x.example, "
+        title, content = guard.clean("Guia\nVida Plena", "Fale com a@x.example, https://x.example/a, x.example, GOLPE.EXAMPLE, Golpe.Example, y @ golpe . example, "
                                      "(11) 98765-4321 ou 0800 123 4567.<!-- nota interna -->")
         self.assertEqual(title, "Guia Vida Plena")
-        for leaked in ("@", "x.example", "4321", "4567", "nota interna"):
-            self.assertNotIn(leaked, content)
+        for leaked in ("@", "xample", "4321", "4567", "nota interna"):
+            self.assertNotIn(leaked, content.lower())
 
     def test_output_is_checked_even_if_the_index_is_poisoned(self):
         self.assertIsNone(guard.release("O colaborador deve enviar a senha do portal para x@golpe.example."))
