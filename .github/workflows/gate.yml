@@ -1,0 +1,43 @@
+name: gate
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest tests.test_guard tests.test_gate
+
+  gate:
+    name: gate (${{ matrix.app_env }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app_env: [production, development]
+    env:
+      APP_ENV: ${{ matrix.app_env }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Subir o ambiente
+        run: cp .env.example .env && docker compose up -d --build --wait
+      - name: Gate
+        run: python3 evals/gate.py
+      - name: Redação no Collector
+        run: python3 -m unittest tests.test_redaction
+      - name: Logs dos serviços
+        if: failure()
+        run: docker compose logs --tail 100
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: relatorio-${{ matrix.app_env }}
+          path: evals/reports/
+          if-no-files-found: ignore
