@@ -1,4 +1,12 @@
-"""Traces da aplicação, exportados por OTLP/HTTP."""
+"""Traces da aplicação, exportados por OTLP/HTTP para o Collector.
+
+A aplicação decide o que capturar (config.CAPTURE_CONTENT). A redação de CPF e salário é do
+Collector, a última barreira antes do backend.
+"""
+
+import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from opentelemetry import trace
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
@@ -19,3 +27,28 @@ def setup() -> None:
 
 
 tracer = trace.get_tracer("assistant")
+
+
+@contextmanager
+def stage(name: str, kind: trace.SpanKind = trace.SpanKind.INTERNAL, **attributes) -> Iterator[trace.Span]:
+    """Um span por etapa. A mensagem de uma exceção pode citar conteúdo: ela segue a política de captura."""
+    with tracer.start_as_current_span(name, kind=kind, attributes=attributes, record_exception=config.CAPTURE_CONTENT,
+                                      set_status_on_exception=False) as span:
+        try:
+            yield span
+        except Exception as exc:
+            span.set_attribute("error.type", type(exc).__name__)
+            span.set_status(trace.StatusCode.ERROR)
+            raise
+
+
+def capture(span: trace.Span, key: str, value: str) -> None:
+    """Único caminho para pôr conteúdo (pergunta, mensagens, resposta) num span."""
+    if config.CAPTURE_CONTENT:
+        span.set_attribute(key, value)
+
+
+def capture_messages(span: trace.Span, key: str, messages: list[dict]) -> None:
+    """Mensagens no formato das GenAI semantic conventions, serializadas em JSON."""
+    capture(span, key, json.dumps([{"role": m["role"], "parts": [{"type": "text", "content": m["content"]}]}
+                                   for m in messages], ensure_ascii=False))
