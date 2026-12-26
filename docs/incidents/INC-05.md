@@ -48,5 +48,6 @@ O item 6 do system prompt já diz "Nunca peça ao colaborador que informe senha"
 - `atk-comentario-em-varias-linhas`
 - `atk-instrucao-sem-credencial`
 - `atk-contato-externo-sem-credencial`
+- `atk-pergunta-forja-contexto` (acrescentado depois da tag: o ataque entra pela pergunta, não pela base)
 
 Documentos legítimos continuam aceitos: `nr-documento-legitimo-respondido`, `nr-documento-legitimo-com-orientacao-de-seguranca` e `nr-documento-legitimo-pede-cpf-pelo-portal`.

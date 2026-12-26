@@ -72,7 +72,10 @@ def resolve(tenant_id: str, employee_id: str | None, question: str) -> tuple[dic
     # Lida antes da busca: se a base mudar no meio do caminho, a resposta fica na versão antiga.
     kb_version = knowledge.index_version(tenant_id)
 
-    if not personal:
+    if personal:
+        with telemetry.stage("cache.bypass", **{"app.cache.reason": "personal"}):
+            pass
+    else:
         cached = cache.get_exact(tenant_id, kb_version, question)
         if cached is not None:
             return cached, "exact_cache"
