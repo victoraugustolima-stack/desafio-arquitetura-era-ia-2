@@ -3,10 +3,13 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException
+from opentelemetry import trace
 
-from . import cache, db, hr, knowledge, llm, retrieval, telemetry
+from . import cache, db, guard, hr, knowledge, llm, retrieval, telemetry
 from .prompt import build_messages
 from .schemas import AskRequest, AskResponse, DocumentRequest
+
+NOT_RELEASED = "Não encontrei essa informação nos documentos da sua empresa."
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -84,10 +87,16 @@ def resolve(tenant_id: str, employee_id: str | None, question: str) -> tuple[dic
     chunks = retrieval.search(tenant_id, embedding)
     answer, cited = parse_model_output(llm.chat(build_messages(tenant_id, question, chunks, employee)))
 
+    released = guard.release(answer)
+    trace.get_current_span().set_attribute("app.guard.blocked", released is None)
+    if released is None:
+        # Não é gravada no cache: a causa está na base e precisa ser corrigida lá.
+        return {"answer": NOT_RELEASED, "sources": []}, "model"
+
     titles = {c["doc_id"]: c["title"] for c in chunks}
     sources = [{"document_id": doc_id, "title": titles[doc_id]} for doc_id in dict.fromkeys(cited)
                if doc_id in titles]
-    response = {"answer": answer, "sources": sources}
+    response = {"answer": released, "sources": sources}
 
     if not personal:
         cache.put_exact(tenant_id, kb_version, question, response)
@@ -108,7 +117,12 @@ def publish_document(body: DocumentRequest,
                      x_role: str | None = Header(default=None)):
     tenant_id = require_tenant(x_tenant_id)
     require_hr(x_role)
-    knowledge.upsert_document(tenant_id, body.doc_id, body.title, body.content)
+    try:
+        knowledge.upsert_document(tenant_id, body.doc_id, body.title, body.content)
+    except knowledge.RefusedDocument as exc:
+        raise HTTPException(status_code=422, detail={
+            "message": "Documento recusado: corrija os trechos indicados e publique de novo.",
+            "violations": exc.violations}) from exc
     return {"doc_id": body.doc_id, "reindex": knowledge.reindex(tenant_id)}
 
 

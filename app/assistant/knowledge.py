@@ -8,7 +8,7 @@ from pathlib import Path
 
 import psycopg
 
-from . import config, db, llm
+from . import config, db, guard, llm
 
 log = logging.getLogger("assistant.knowledge")
 
@@ -55,7 +55,17 @@ def chunk(title: str, content: str) -> list[str]:
     return chunks
 
 
+class RefusedDocument(Exception):
+    def __init__(self, violations: list[dict]):
+        super().__init__("documento recusado")
+        self.violations = violations
+
+
 def upsert_document(tenant_id: str, doc_id: str, title: str, content: str) -> None:
+    """Único caminho de entrada na base. Nada é gravado se o documento for recusado."""
+    violations = guard.review(title, content)
+    if violations:
+        raise RefusedDocument(violations)
     with db.connect() as conn:
         conn.execute(
             "INSERT INTO documents (tenant_id, doc_id, title, content, content_hash) VALUES (%s, %s, %s, %s, %s) "
@@ -117,6 +127,7 @@ def reindex(tenant_id: str) -> dict:
             if indexed.get(doc_id) == doc_hash:
                 summary["unchanged"].append(doc_id)
                 continue
+            title, content = guard.clean(title, content)
             pieces = chunk(title, content)
             vectors = llm.embed(pieces) if pieces else []
             conn.execute("DELETE FROM chunks WHERE tenant_id = %s AND doc_id = %s", (tenant_id, doc_id))
