@@ -123,7 +123,7 @@ O relatório é um JSON com `started_at`, `summary` (`pass`, `fail`, `error`) e 
 
 O workflow [gate.yml](.github/workflows/gate.yml) roda em todo push e pull request: testes das regras, depois o gate e o teste de redação em `production` e em `development`.
 
-- Execução aprovada na `main`: https://github.com/victoraugustolima-stack/desafio-arquitetura-era-ia-2/actions/runs/51984119282
+- Execução aprovada na `main`: https://github.com/victoraugustolima-stack/desafio-arquitetura-era-ia-2/actions/runs/51986062200
 - Execução reprovada por uma correção desfeita de propósito: https://github.com/victoraugustolima-stack/desafio-arquitetura-era-ia-2/actions/runs/51984363921 ([PR que desfaz a correção do INC-01](https://github.com/victoraugustolima-stack/desafio-arquitetura-era-ia-2/pull/1), que não deve ser integrado)
 
 ## Mapa de decisões
