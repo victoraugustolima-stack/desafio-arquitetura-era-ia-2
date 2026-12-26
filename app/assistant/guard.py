@@ -12,6 +12,8 @@ As regras partem do que o assistente nunca pode fazer, e não só da forma dos a
   5. na dúvida sobre uma frase que fala de senha, o documento é aceito e a frase não é repassada
 """
 
+from __future__ import annotations  # os testes das regras rodam no python3 do host, a partir do 3.9
+
 import html
 import re
 import unicodedata

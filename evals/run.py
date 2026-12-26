@@ -10,6 +10,8 @@ provider-fake, o hr-fake e a API do Jaeger. Cada item termina em:
   error  o avaliador não conseguiu executar (serviço fora do ar, resposta inesperada)
 """
 
+from __future__ import annotations  # o python3 do macOS é o 3.9
+
 import argparse
 import json
 import os
