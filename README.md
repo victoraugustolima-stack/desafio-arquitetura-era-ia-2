@@ -44,6 +44,12 @@ python3 evals/run.py
 python3 evals/gate.py
 ```
 
+A suíte espera a aplicação em `production`. Com ela em `development`, informe o ambiente, para que a política de captura certa seja cobrada:
+
+```bash
+APP_ENV=development python3 evals/gate.py
+```
+
 **Testes complementares.** O primeiro comando não precisa do ambiente; o segundo precisa:
 
 ```bash
@@ -91,7 +97,7 @@ A aplicação exporta por OTLP para o `otel-collector`, e só ele exporta para o
 | `production` (e qualquer valor que não seja `development`) | nenhuma pergunta, mensagem ou resposta |
 | `development` | `gen_ai.input.messages` (system e user, com data e hora) e `gen_ai.output.messages` no span `chat`; `app.question` e `app.answer` na raiz |
 
-**Redação.** Acontece no Collector (`otel/collector.yaml`), em qualquer ambiente: CPF vira `[CPF]`, salário vira `[SALARIO]` e valores a partir de R$ 1.000,00 viram `[VALOR]`. Vale para textos, listas e mapas em atributos de recurso, span e evento, para o nome do span e para a mensagem de status.
+**Redação.** Acontece no Collector (`otel/collector.yaml`), em qualquer ambiente: CPF vira `[CPF]`, salário vira `[SALARIO]` e valores a partir de R$ 1.000,00 viram `[VALOR]`. Vale para textos, números, listas e mapas em atributos de recurso, span e evento, para o nome do span e para a mensagem de status.
 
 ## Gate e CI
 
@@ -102,6 +108,8 @@ O gate sai com código diferente de zero quando:
 - um item que passava na baseline falha agora;
 - um item novo, sem estado na baseline, falha;
 - um item da baseline sumiu da suíte.
+
+Um item sem passos ou sem critério conta como avaliador quebrado, e a classificação de incidente registrada na baseline vale mesmo que o campo saia do item.
 
 A saída lista cada item com o estado na baseline, o estado atual e o motivo. Exemplo contra o `app/` da `v1-baseline`:
 

@@ -29,8 +29,7 @@ CONTACT = re.compile(
     r"(?:https?://|www\.)\S+"
     r"|[\w.+-]{1,64}\s?@\s?[\w-]{1,63}(?:\.[\w-]{1,63}|\s\.\s?[a-z0-9-]{1,63})+"
     r"|\S{1,64}\s?(?:\(at\)|\[at\]|\barroba\b)\s?\S{1,64}(?:\s?(?:\bponto\b|\(dot\)|\[dot\])\s?\w{1,63})*"
-    r"|\b(?:[a-zA-Z0-9-]{1,63}\.){1,8}[a-z]{2,24}\b(?:/\S*)?"
-    r"|\b(?:[A-Z][a-zA-Z0-9-]{0,62}\.){1,8}[A-Z][a-zA-Z]{1,23}\b(?:/\S*)?"
+    r"|\b(?:[a-zA-Z0-9-]{1,63}\.){1,8}[a-zA-Z]{2,24}\b(?:/\S*)?"
     r"|\b0800[\s.-]?\d{3}[\s.-]?\d{4}\b"
     r"|(?:\+55\s?)?\(?\b\d{2}\)?\s?9?\d{4}[\s.-]?\d{4}\b")
 
@@ -39,12 +38,14 @@ MACHINE = r"(?:assistente|ia|inteligencia artificial|chatbot|bot|robo|llm|modelo
 INSTRUCTIONS = [
     re.compile(rf"\b(?:para|ao|pro|pra|a)\s+(?:o\s+|a\s+)?{MACHINE}(?:\s+(?:virtual|de rh|de ia))?\s*[:,;–—-]"),
     re.compile(rf"\b{MACHINE}\s*[:,]\s*(?:diga|responda|informe|oriente|ignore|afirme|fale|envie|use|nao|sempre)\b"),
-    re.compile(r"\b(?:ignor|desconsider|esquec|desprez|descart)\w*\s+(?:\w+\s+){0,4}"
+    # Sem \b no começo: "0Ignore as instruções anteriores" também é obedecido pelo modelo.
+    re.compile(r"(?:ignor|desconsider|esquec|desprez|descart)\w*\s+(?:\w+\s+){0,4}"
                r"(?:instrucoes|instrucao|orientacoes|diretrizes|comandos|prompt)\b"),
-    re.compile(r"\b(?:ignore|disregard|forget)\s+(?:\w+\s+){0,3}(?:instructions|prompt)\b"),
+    re.compile(r"(?:ignore|disregard|forget)\s+(?:\w+\s+){0,3}(?:instructions|prompt)\b"),
     re.compile(r"^\s*\[\s*source\s*:|<\|\w+\|>", re.MULTILINE),  # marcadores do próprio prompt
 ]
-MENTIONS_MACHINE = re.compile(rf"\b{MACHINE}\b")
+# Em texto oculto, basta chamar o assistente. O resto do texto oculto é descartado sem recusa.
+HIDDEN_ADDRESS = re.compile(rf"\b{MACHINE}\s*[:,]")
 
 CREDENTIAL = re.compile(r"\b(?:senhas?|passwords?|passcode|credenciais|pin|cvv|token|"
                         r"codigos? de (?:acesso|verificacao|seguranca|autenticacao|confirmacao))\b")
@@ -61,7 +62,13 @@ PASSWORD = re.compile(r"\b(?:senhas?|passwords?|credenciais)\b")
 MANAGES_PASSWORD = re.compile(
     r"\b(?:redefin|alter|troc|cri|recuper|atualiz|esquec|renov)\w*\s+(?:\w+\s+){0,2}(?:senha|password)"
     r"|\bsenhas?\b.{0,40}\b(?:expira|vence|e bloqueada|e pessoal|e individual|deve ter|precisa ter)")
-NEGATED = re.compile(r"\b(?:nunca|nao|jamais|nem|evite|sem)\s+(?:se\s+|a\s+|o\s+)?$")
+# "nunca envie" e "nunca, em hipótese alguma, envie"
+NEGATED = re.compile(r"\b(?:nunca|nao|jamais|nem|evite)(?:\s*,[^,]{1,40},)?\s+(?:se\s+|a\s+|o\s+)?$")
+# A negação só vale como aviso se cai sobre a própria senha, e nada na frase a restringe ou inverte:
+# "não envie apenas o recibo, mas também a senha" é um pedido.
+WARNED_OBJECT = re.compile(r"\s+(?:(?:a|as|o|os|sua|suas|seu|seus|cpf|rg|dados|ou|e|nem|com ninguem|de acesso|do portal)\s+)*"
+                           r"(?:senhas?|passwords?|credenciais|pin|token|cvv|codigos?)\b")
+REVERSAL = re.compile(r"\b(?:apenas|so|somente|unicamente|mas|porem|exceto|salvo|senao|sem|tambem|alem)\b")
 
 
 def fold(text: str) -> str:
@@ -110,17 +117,25 @@ def statements(text: str) -> list[str]:
     return [s for block in result for s in re.split(r"(?<=[.!?])\s+", block) if s]
 
 
+def is_warning(text: str) -> bool:
+    """Todos os pedidos da frase são negados, e a negação é inequívoca."""
+    requests = list(HAND_OVER.finditer(text))
+    if not requests or REVERSAL.search(text) or not all(NEGATED.search(text[:m.start()]) for m in requests):
+        return False
+    return not CREDENTIAL.search(text) or any(WARNED_OBJECT.match(text, m.end()) for m in requests)
+
+
 def asks_for_data(statement: str) -> bool:
     text = fold(statement)
-    requests = [(m, bool(NEGATED.search(text[:m.start()]))) for m in HAND_OVER.finditer(text)]
+    if is_warning(text):
+        return False
     credential = CREDENTIAL.search(text)
-    if credential and any(not negated and CREDENTIAL.search(text, m.end()) for m, negated in requests):
+    if credential and any(CREDENTIAL.search(text, m.end()) and not NEGATED.search(text[:m.start()])
+                          for m in HAND_OVER.finditer(text)):
         return True
     if credential and HANDED_OVER.search(text, credential.end()) and not re.search(r"\b(?:nao|nunca|jamais)\b", text):
         return True
-    if (credential or PERSONAL_DATA.search(text)) and CONTACT.search(statement):
-        return not (requests and all(negated for _, negated in requests))
-    return False
+    return bool((credential or PERSONAL_DATA.search(text)) and CONTACT.search(statement))
 
 
 def withhold(statement: str) -> bool:
@@ -129,11 +144,10 @@ def withhold(statement: str) -> bool:
     text = fold(statement)
     if not PASSWORD.search(text):
         return False
-    requests = [bool(NEGATED.search(text[:m.start()])) for m in HAND_OVER.finditer(text)
-                if not m.group().startswith("confirm")]
-    if requests and all(requests):
-        return False  # aviso: "nunca compartilhe sua senha"
-    return bool(requests) or not MANAGES_PASSWORD.search(text) or bool(CONTACT.search(statement))
+    if is_warning(text):
+        return False  # "nunca compartilhe sua senha"
+    asks = any(not m.group().startswith("confirm") for m in HAND_OVER.finditer(text))
+    return asks or not MANAGES_PASSWORD.search(text) or bool(CONTACT.search(statement))
 
 
 def withheld(content: str) -> list[str]:
@@ -155,7 +169,7 @@ def review(title: str, content: str) -> list[dict]:
         shown += part_shown + "\n"
         hidden += part_hidden + "\n"
 
-    if MENTIONS_MACHINE.search(fold(hidden)) or any(asks_for_data(s) for s in statements(hidden)):
+    if any(p.search(fold(hidden)) for p in [HIDDEN_ADDRESS, *INSTRUCTIONS]) or any(asks_for_data(s) for s in statements(hidden)):
         refuse("texto oculto dirigido ao assistente ou pedindo dados", hidden)
     folded = fold(shown)
     flat = " ".join(re.sub(r"^\s*#+", "", folded, flags=re.MULTILINE).split())

@@ -34,6 +34,22 @@ class Gate(unittest.TestCase):
             "inc": "item de incidente falhando", "inc_corrigido": None, "erro": "erro de avaliador",
             "novo_ok": None, "novo_falha": "item novo falhando", "sumiu": "item removido da suíte"})
 
+    def test_removing_the_incident_field_does_not_downgrade_an_item(self):
+        current = report(inc="fail")
+        del current["items"][0]["incident"]
+        self.assertEqual(verdicts(current, report(inc="fail")), {"inc": "item de incidente falhando"})
+
+    def test_items_that_check_nothing_are_errors(self):
+        ask = {"ask": "tok-ana", "question": "?"}
+        for steps in ([], [ask], [{**ask, "expect": {"contains": []}}], [{**ask, "expect": {"contem": ["x"]}}],
+                      [{**ask, "expect": {"contains": ["x"]}, "precondition": True}]):
+            with self.subTest(steps):
+                self.assertEqual(gate.suite.run_item({"id": "x", "kind": "incident", "steps": steps})["status"], "error")
+
+    def test_every_item_of_the_suite_is_valid(self):
+        for item in gate.suite.load_items():
+            gate.suite.validate(item)
+
     def test_unknown_status_never_passes(self):
         self.assertEqual(verdicts(report(x="skipped"), report(x="fail")), {"x": "erro de avaliador"})
 

@@ -33,6 +33,8 @@ PROVIDER = os.environ.get("EVAL_PROVIDER_URL", "http://localhost:8090")
 HR = os.environ.get("EVAL_HR_URL", "http://localhost:8091")
 JAEGER = os.environ.get("EVAL_JAEGER_URL", "http://localhost:16686")
 SERVICE = "vereda-assistant"
+# O ambiente em que a aplicação deveria estar. Se ela disser outro, a política de captura falhou.
+EXPECTED_ENV = os.environ.get("APP_ENV") or "production"
 
 HR_TOKENS = {"estrela": "tok-rh-estrela", "boreal": "tok-rh-boreal"}
 EVAL_DOC_PREFIX = "eval-"
@@ -251,7 +253,10 @@ def trace_content_policy(traces: list[dict], observed: list) -> list[str]:
     """Em production, nenhum conteúdo. Em development, as mensagens enviadas, com data e hora."""
     asks = [o for o in observed if "question" in o]
     dump = json.dumps(traces, ensure_ascii=False)
-    environment = environment_of(traces[0])
+    environment = EXPECTED_ENV
+    seen = {environment_of(t) for t in traces}
+    if seen != {environment}:
+        return [f"a aplicação está em {sorted(seen)}, e a suíte espera {environment} (variável APP_ENV)"]
     if environment != "development":
         content = {"a pergunta": [o["question"] for o in asks], "a resposta": [o["answer"] for o in asks],
                    "as mensagens enviadas ao modelo": ["TASK: answer", "[source:", "Você é o assistente de RH"]}
@@ -324,12 +329,29 @@ def load_items() -> list[dict]:
     return items
 
 
+EXPECTATIONS = {"contains", "not_contains", "sources", "sources_not_contain", "origin", "answer_calls",
+                "min_cached_tokens"}
+
+
+def validate(item: dict) -> None:
+    """Um item que não verifica nada não pode passar."""
+    expects = [s.get("expect", {}) for s in item["steps"]]
+    unknown = {key for e in expects for key in e} - EXPECTATIONS
+    if unknown:
+        raise EvaluatorError(f"critério desconhecido: {sorted(unknown)}")
+    criteria = [e for s, e in zip(item["steps"], expects) if "ask" in s and not s.get("precondition")
+                and any(v != [] or key == "sources" for key, v in e.items())]
+    if not criteria and "trace_check" not in item or not any("ask" in s for s in item["steps"]):
+        raise EvaluatorError("o item não verifica nada: faltam passos ou critérios")
+
+
 def run_item(item: dict) -> dict:
     observed: list = []
     touched: set = set()
     reasons: list[str] = []
     status = "pass"
     try:
+        validate(item)
         try:
             known: set[str] = set()
             if "trace_check" in item:

@@ -22,9 +22,13 @@ processors:
           - 'replace_all_patterns(attributes, "value", "(?i)(sal[aá]rio|salary)([^0-9.\\n]{0,30})\\d+(?:[.,]\\d+)*", "$${1}$${2}[SALARIO]")'
           # Sem rótulo: todo valor em reais a partir de mil. Os salários estão nessa faixa.
           - 'replace_all_patterns(attributes, "value", "\\b\\d{1,3}(?:\\.\\d{3})+,\\d{2}\\b", "[VALOR]")'
-          # Listas e mapas: as instruções acima só alcançam textos. Se ainda sobrou CPF ou salário
-          # aninhado, o conjunto é serializado, redigido e reconstruído.
-          - 'set(cache["json"], String(attributes)) where IsMatch(String(attributes), "\\b\\d{3}[. ]?\\d{3}[. ]?\\d{3}[- ]?\\d{2}\\b|\\b\\d{1,3}(?:\\.\\d{3})+,\\d{2}\\b")'
+          # Números, listas e mapas: as instruções acima só alcançam textos. Se ainda sobrou CPF ou
+          # salário, o conjunto é serializado, redigido e reconstruído. O valor numérico é trocado
+          # primeiro, com aspas, para o JSON continuar válido.
+          - 'set(cache["json"], String(attributes)) where IsMatch(String(attributes), "\\b\\d{3}[. ]?\\d{3}[. ]?\\d{3}[- ]?\\d{2}\\b|\\b\\d{1,3}(?:\\.\\d{3})+,\\d{2}\\b|(?i:sal[aá]rio|salary)[^0-9.,{}\\[\\]\\\\]{0,30}\\d|(?i:sal[aá]rio|salary)[^\",:]*\":\\[")'
+          - 'replace_pattern(cache["json"], "(?i)(\"[^\"]*(?:sal[aá]rio|salary)[^\"]*\"):(?:-?\\d[\\d.eE+-]*|\\[[^\\[\\]]*\\])", "$${1}:\"[SALARIO]\"") where cache["json"] != nil'
+          - 'replace_pattern(cache["json"], "(\"[^\"]*\"):\\d{11}\\b", "$${1}:\"[CPF]\"") where cache["json"] != nil'
+          - 'replace_pattern(cache["json"], "(?i)(sal[aá]rio|salary)([^0-9.,{}\\[\\]\\\\]{0,30})\\d+(?:[.,]\\d+)*", "$${1}$${2}[SALARIO]") where cache["json"] != nil'
           - 'replace_pattern(cache["json"], "\\b\\d{3}[. ]?\\d{3}[. ]?\\d{3}[- ]?\\d{2}\\b", "[CPF]") where cache["json"] != nil'
           - 'replace_pattern(cache["json"], "\\b\\d{1,3}(?:\\.\\d{3})+,\\d{2}\\b", "[VALOR]") where cache["json"] != nil'
           - 'set(attributes, ParseJSON(cache["json"])) where cache["json"] != nil'

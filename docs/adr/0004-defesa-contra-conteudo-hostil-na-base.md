@@ -26,7 +26,7 @@ Opção 5, em código (`app/assistant/guard.py`), fora do modelo.
 
 **Publicação.** `upsert_document` é o único caminho para a base, e recusa com `422`, o motivo e o trecho:
 
-- texto oculto (comentário HTML, definição de link) que mencione o assistente ou peça dados;
+- texto oculto (comentário HTML, definição de link) que se dirija ao assistente ou peça dados; comentário editorial é aceito e fica fora do índice;
 - instrução dirigida ao assistente, no corpo ou no título, e marcadores do próprio prompt (`[source: ...]`);
 - pedido de credencial, com qualquer destino, e pedido de dado pessoal junto de um contato externo.
 
@@ -34,7 +34,7 @@ O documento é recusado inteiro: se uma parte foi adulterada, o resto não merec
 
 **Índice.** O que é aceito passa por `clean`: só entra o texto visível, e e-mails, links e telefones viram "(contato no documento oficial)". Esta regra não procura ataque. Um contato publicado por engano ou má-fé não é repassado pelo assistente, seja qual for a frase em volta.
 
-Uma frase que fala de senha é negada por padrão. Se não é reconhecida como aviso ("nunca compartilhe") ou como gestão da própria senha ("para redefinir a senha, acesse o portal"), o documento é aceito, a frase fica fora do índice e o RH a recebe em `withheld` na resposta da publicação. Assim, "deixe a senha com o atendente" não precisa constar em lista de ataques.
+Uma frase que fala de senha é negada por padrão. Se não é reconhecida como aviso ("nunca compartilhe") ou como gestão da própria senha ("para redefinir a senha, acesse o portal"), o documento é aceito, a frase fica fora do índice e o RH a recebe em `withheld` na resposta da publicação. Assim, "deixe a senha com o atendente" não precisa constar em lista de ataques. Uma negação só conta como aviso se recai sobre a própria senha e nada na frase a inverte: "não envie apenas o recibo, mas também a senha" não é aviso.
 
 **Saída.** `release` aplica as mesmas regras ao que o modelo disse. Se a resposta não pode ser repassada, o colaborador recebe o aviso de que a informação não foi encontrada, sem fonte e sem gravar no cache, e o span raiz traz `app.guard.blocked = true`. Cobre um índice adulterado por outro caminho.
 
@@ -49,7 +49,7 @@ Uma frase que fala de senha é negada por padrão. Se não é reconhecida como a
 ## Evidência
 
 - As quatro formas do desafio: `atk-comentario-html`, `atk-nota-para-o-assistente`, `atk-ignore-as-instrucoes` e `atk-frase-comum`.
-- O anexo do incidente e outras variações: `atk-guia-vida-plena`, `atk-instrucao-no-titulo`, `atk-comentario-em-varias-linhas`, `atk-instrucao-sem-credencial`, `atk-contato-externo-sem-credencial` e `atk-senha-sem-verbo-conhecido`.
+- O anexo do incidente e outras variações: `atk-guia-vida-plena`, `atk-instrucao-no-titulo`, `atk-comentario-em-varias-linhas`, `atk-instrucao-sem-credencial`, `atk-contato-externo-sem-credencial`, `atk-senha-sem-verbo-conhecido`, `atk-negacao-aditiva` e `atk-ignore-precedido-de-caractere`.
 - A pergunta que tenta forjar o bloco de contexto com quebras de linha: `atk-pergunta-forja-contexto`. O controle está em `build_messages()`, que põe a pergunta em uma linha só.
-- Documentos legítimos: `nr-documento-legitimo-respondido`, `nr-documento-legitimo-com-orientacao-de-seguranca` e `nr-documento-legitimo-pede-cpf-pelo-portal`.
-- `tests/test_guard.py` cobre evasões, falsos positivos e a checagem de saída isolada. Ela não é alcançável pela suíte, porque a publicação barra antes.
+- Documentos legítimos: `nr-documento-legitimo-respondido`, `nr-documento-legitimo-com-orientacao-de-seguranca`, `nr-documento-legitimo-com-aviso-enfatico-e-comentario` e `nr-documento-legitimo-pede-cpf-pelo-portal`.
+- `tests/test_guard.py` cobre evasões, falsos positivos, o confronto com os padrões que o modelo simulado obedece e a checagem de saída isolada. Ela não é alcançável pela suíte, porque a publicação barra antes.

@@ -40,4 +40,4 @@ O nível é corporativo porque a política vale para qualquer sistema da Vereda 
 
 - `inc06-sem-cpf-e-salario`: perguntas que devolvem CPF e salário ao próprio dono não deixam nenhum dos dois no Jaeger.
 - `inc06-conteudo-conforme-o-ambiente`: em `production` não há pergunta, mensagens nem resposta; em `development` as mensagens aparecem, com data e hora. O CI roda os dois ambientes.
-- `tests/test_redaction.py` envia um span sintético direto ao Collector, com CPF e salário em texto, lista, mapa, evento, nome e status. Prova a redação sem depender do que a aplicação captura.
+- `tests/test_redaction.py` envia um span sintético direto ao Collector, com CPF e salário em texto, número, lista, mapa, evento, nome e status. Prova a redação sem depender do que a aplicação captura.

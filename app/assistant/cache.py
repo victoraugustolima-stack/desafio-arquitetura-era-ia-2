@@ -52,7 +52,7 @@ def get_semantic(tenant_id: str, kb_version: int, embedding: list[float]) -> dic
         hit = row is not None and row[1] >= config.SEMANTIC_CACHE_THRESHOLD
         span.set_attribute("app.cache.hit", hit)
         if row:
-            span.set_attribute("app.cache.similarity", float(row[1]))
+            span.set_attribute("app.cache.similarity", round(float(row[1]), 4))
     return row[0] if hit else None
 
 

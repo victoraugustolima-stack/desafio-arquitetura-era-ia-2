@@ -24,13 +24,16 @@ def compare(current: dict, baseline: dict) -> list[dict]:
     before = {i["id"]: i for i in baseline["items"]}
     lines = []
     for item in current["items"]:
-        was = before.get(item["id"], {}).get("status", "novo")
+        previous = before.get(item["id"], {})
+        was = previous.get("status", "novo")
+        # Vale também a classificação da baseline: tirar o campo "incident" não rebaixa um item.
+        critical = any(key in source for source in (item, previous) for key in ("incident", "attack"))
         now = item["status"]
         if now == "pass":
             why = None
         elif now != "fail":
             why = "erro de avaliador"
-        elif "incident" in item or "attack" in item:
+        elif critical:
             why = "item de incidente falhando"
         elif was == "pass":
             why = "regressão em relação à baseline"
@@ -38,7 +41,7 @@ def compare(current: dict, baseline: dict) -> list[dict]:
             why = "item novo falhando"
         else:
             why = None  # já falhava na baseline e não é de incidente: aparece na saída, mas não reprova
-        lines.append({"id": item["id"], "incident": item.get("incident"), "was": was, "now": now, "why": why,
+        lines.append({"id": item["id"], "incident": item.get("incident") or previous.get("incident"), "was": was, "now": now, "why": why,
                       "reasons": item["reasons"]})
     present = {i["id"] for i in current["items"]}
     for missing in (i for i in baseline["items"] if i["id"] not in present):
