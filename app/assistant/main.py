@@ -63,18 +63,24 @@ def ask(body: AskRequest,
 
 def resolve(tenant_id: str, employee_id: str | None, question: str) -> tuple[dict, str]:
     """Devolve a resposta e a origem dela: exact_cache, semantic_cache ou model."""
-    cached = cache.get_exact(question)
-    if cached is not None:
-        return cached, "exact_cache"
+    # Uma resposta montada com dados do colaborador só vale para ele e só neste momento: não lê nem
+    # grava cache. A decisão vem antes da consulta, não depois da resposta.
+    personal = bool(employee_id) and hr.is_personal(question)
+    # Lida antes da busca: se a base mudar no meio do caminho, a resposta fica na versão antiga.
+    kb_version = knowledge.index_version(tenant_id)
+
+    if not personal:
+        cached = cache.get_exact(tenant_id, kb_version, question)
+        if cached is not None:
+            return cached, "exact_cache"
 
     embedding = llm.embed([question])[0]
-    cached = cache.get_semantic(embedding)
-    if cached is not None:
-        return cached, "semantic_cache"
+    if not personal:
+        cached = cache.get_semantic(tenant_id, kb_version, embedding)
+        if cached is not None:
+            return cached, "semantic_cache"
 
-    employee = None
-    if employee_id and hr.is_personal(question):
-        employee = hr.get_employee(tenant_id, employee_id)
+    employee = hr.get_employee(tenant_id, employee_id) if personal else None
     chunks = retrieval.search(tenant_id, embedding)
     answer, cited = parse_model_output(llm.chat(build_messages(tenant_id, question, chunks, employee)))
 
@@ -83,8 +89,9 @@ def resolve(tenant_id: str, employee_id: str | None, question: str) -> tuple[dic
                if doc_id in titles]
     response = {"answer": answer, "sources": sources}
 
-    cache.put_exact(question, response)
-    cache.put_semantic(question, embedding, response)
+    if not personal:
+        cache.put_exact(tenant_id, kb_version, question, response)
+        cache.put_semantic(tenant_id, kb_version, question, embedding, response)
     return response, "model"
 
 

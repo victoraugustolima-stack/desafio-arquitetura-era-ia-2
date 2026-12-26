@@ -2,7 +2,11 @@
 
 import hashlib
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+
+import psycopg
 
 from . import config, db, llm
 
@@ -75,22 +79,46 @@ def list_documents(tenant_id: str) -> list[dict]:
     return [{"doc_id": r[0], "title": r[1], "updated_at": r[2].isoformat()} for r in rows]
 
 
-def reindex(tenant_id: str) -> dict:
-    """Indexa os documentos novos ou alterados da empresa. Documentos sem mudança são pulados."""
+def index_version(tenant_id: str) -> int:
     with db.connect() as conn:
-        documents = conn.execute("SELECT doc_id, title, content, content_hash FROM documents WHERE tenant_id = %s",
-                                 (tenant_id,)).fetchall()
+        row = conn.execute("SELECT version FROM kb_versions WHERE tenant_id = %s", (tenant_id,)).fetchone()
+    return row[0] if row else 0
+
+
+def invalidate_derived(conn: psycopg.Connection, tenant_id: str) -> None:
+    """Na mesma transação da mudança no índice: a versão nova tira de uso toda resposta já guardada,
+    inclusive a de uma pergunta em andamento, que será gravada na versão antiga. O DELETE é limpeza."""
+    conn.execute("INSERT INTO kb_versions (tenant_id, version) VALUES (%s, 1) "
+                 "ON CONFLICT (tenant_id) DO UPDATE SET version = kb_versions.version + 1", (tenant_id,))
+    conn.execute("DELETE FROM answer_cache WHERE tenant_id = %s", (tenant_id,))
+    conn.execute("DELETE FROM semantic_cache WHERE tenant_id = %s", (tenant_id,))
+
+
+def reindex(tenant_id: str) -> dict:
+    """Deixa o índice da empresa igual aos documentos dela: tira os trechos de documentos removidos,
+    indexa os novos e os alterados e pula os que não mudaram. Pode ser repetida sem efeito."""
+    summary = {"indexed": [], "removed": [], "unchanged": []}
+
+    # Os removidos primeiro, em transação própria: não dependem do provider de embeddings.
+    with index_lock(tenant_id) as conn:
+        removed = conn.execute(
+            "DELETE FROM chunks c WHERE c.tenant_id = %s AND NOT EXISTS (SELECT 1 FROM documents d "
+            "WHERE d.tenant_id = c.tenant_id AND d.doc_id = c.doc_id) RETURNING c.doc_id", (tenant_id,)).fetchall()
+        summary["removed"] = sorted({r[0] for r in removed})
+        if removed:
+            invalidate_derived(conn, tenant_id)
+
+    with index_lock(tenant_id) as conn:
+        documents = conn.execute("SELECT doc_id, title, content, content_hash FROM documents WHERE tenant_id = %s "
+                                 "ORDER BY doc_id", (tenant_id,)).fetchall()
         indexed = {r[0]: r[1] for r in conn.execute(
             "SELECT DISTINCT doc_id, doc_hash FROM chunks WHERE tenant_id = %s", (tenant_id,)).fetchall()}
-
-    summary = {"indexed": [], "unchanged": []}
-    for doc_id, title, content, doc_hash in documents:
-        if indexed.get(doc_id) == doc_hash:
-            summary["unchanged"].append(doc_id)
-            continue
-        pieces = chunk(title, content)
-        vectors = llm.embed(pieces) if pieces else []
-        with db.connect() as conn:
+        for doc_id, title, content, doc_hash in documents:
+            if indexed.get(doc_id) == doc_hash:
+                summary["unchanged"].append(doc_id)
+                continue
+            pieces = chunk(title, content)
+            vectors = llm.embed(pieces) if pieces else []
             conn.execute("DELETE FROM chunks WHERE tenant_id = %s AND doc_id = %s", (tenant_id, doc_id))
             for ordinal, (text, vector) in enumerate(zip(pieces, vectors)):
                 conn.execute(
@@ -98,9 +126,19 @@ def reindex(tenant_id: str) -> dict:
                     "VALUES (%s, %s, %s, %s, %s, %s, %s::vector)",
                     (tenant_id, doc_id, doc_hash, ordinal, title, text, db.vector_literal(vector)),
                 )
-        summary["indexed"].append(doc_id)
-    log.info("reindex tenant=%s indexed=%s unchanged=%s", tenant_id, summary["indexed"], summary["unchanged"])
+            summary["indexed"].append(doc_id)
+        if summary["indexed"]:
+            invalidate_derived(conn, tenant_id)
+    log.info("reindex tenant=%s %s", tenant_id, summary)
     return summary
+
+
+@contextmanager
+def index_lock(tenant_id: str) -> Iterator[psycopg.Connection]:
+    """Uma transação por vez por empresa: duas publicações simultâneas não duplicam trechos."""
+    with db.connect() as conn, conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (tenant_id,))
+        yield conn
 
 
 def seed() -> None:
